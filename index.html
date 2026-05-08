@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=400, initial-scale=1.0">
+  <title>Playr</title>
+  <link rel="stylesheet" href="node_modules/@fortawesome/fontawesome-free/css/all.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <script>
+    document.body.dataset.theme = localStorage.getItem('playr-theme') || 'light';
+  </script>
+  <div id="player-container">
+    <div id="top-bar">
+      
+      <div id="menu">
+        <button id="menu-toggle" title="Menu" class="hamburger" aria-label="Open menu" aria-expanded="false">
+          <i class="fa-solid fa-bars" aria-hidden="true"></i>
+        </button>
+        <div id="menu-panel" aria-hidden="true">
+          <button id="open-folder" title="Open Folder" aria-label="Open folder">
+            <i class="fa-solid fa-folder-open" aria-hidden="true"></i>
+            <span>Open Folder</span>
+          </button>
+          <button id="theme-toggle" title="Switch Theme" aria-label="Switch theme">
+            <i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i>
+            <span id="theme-toggle-label">Dark Theme</span>
+          </button>
+        </div>
+      </div>
+    </div>
+    <div id="search-bar-container">
+        <input id="search-bar" type="text" placeholder="Search tracks..." aria-label="Search tracks">
+    </div>
+    <div id="album-art" role="button" tabindex="0" title="Full screen player" aria-label="Open full screen player"></div>
+    <div id="track-meta">
+      <div id="title">No track selected</div>
+      <div id="artist">Choose a folder to start listening</div>
+    </div>
+    <div id="mini-progress-panel">
+      <input id="mini-progress-bar" type="range" min="0" max="100" value="0" step="0.1" aria-label="Track progress">
+      <div id="mini-progress-time">
+        <span id="mini-current-time">0:00</span>
+        <span id="mini-duration">0:00</span>
+      </div>
+    </div>
+    <div id="controls">
+      <button id="prev" title="Previous" aria-label="Previous track"><i class="fa-solid fa-backward-step" aria-hidden="true"></i></button>
+      <button id="play-pause" title="Play" aria-label="Play"><i class="fa-solid fa-play" aria-hidden="true"></i></button>
+      <button id="next" title="Next" aria-label="Next track"><i class="fa-solid fa-forward-step" aria-hidden="true"></i></button>
+      <button id="shuffle" title="Shuffle" aria-label="Shuffle"><i class="fa-solid fa-shuffle" aria-hidden="true"></i></button>
+      <button id="loop" title="Loop" aria-label="Loop"><i class="fa-solid fa-repeat" aria-hidden="true"></i></button>
+    </div>
+  </div>
+  <div id="queue"></div>
+  <div id="fullscreen-player" aria-hidden="true">
+    <div id="fullscreen-top-bar">
+      <button id="fullscreen-close" title="Close full screen player" aria-label="Close full screen player">
+        <i class="fa-solid fa-compress" aria-hidden="true"></i>
+      </button>
+    </div>
+    <div id="fullscreen-album-art"></div>
+    <div id="fullscreen-meta">
+      <div id="fullscreen-title">No track selected</div>
+      <div id="fullscreen-artist">Choose a folder to start listening</div>
+    </div>
+    <div id="progress-panel">
+      <input id="progress-bar" type="range" min="0" max="100" value="0" step="0.1" aria-label="Track progress">
+      <div id="progress-time">
+        <span id="current-time">0:00</span>
+        <span id="duration">0:00</span>
+      </div>
+    </div>
+    <div id="fullscreen-controls">
+      <button id="fullscreen-prev" title="Previous" aria-label="Previous track"><i class="fa-solid fa-backward-step" aria-hidden="true"></i></button>
+      <button id="fullscreen-play-pause" title="Play" aria-label="Play"><i class="fa-solid fa-play" aria-hidden="true"></i></button>
+      <button id="fullscreen-next" title="Next" aria-label="Next track"><i class="fa-solid fa-forward-step" aria-hidden="true"></i></button>
+    </div>
+  </div>
+  <script src="renderer.js"></script>
+</body>
+</html>
