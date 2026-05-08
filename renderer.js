@@ -38,6 +38,18 @@ const themeToggleLabel = document.getElementById('theme-toggle-label');
 // Open folder dialog when button is clicked
 openFolderBtn.onclick = openMusicFolder;
 let isScrubbing = false;
+let activeLibraryView = 'queue';
+let searchQuery = '';
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[char]));
+}
 
 function applyTheme(theme) {
   document.body.dataset.theme = theme;
@@ -88,7 +100,7 @@ function updatePlayPauseButton() {
 
 async function togglePlayPause() {
   if (audio.paused) {
-    if (!audio.src && queue.length > 0) {
+    if (!audio.src && playbackTracks.length > 0) {
       await playTrack(currentIndex);
       return;
     }
@@ -107,9 +119,10 @@ async function getTrackMetadata(file) {
     const metadata = await parseBlob(file);
     const title = metadata.common.title || file.name;
     const artist = metadata.common.artist || '';
-    return { title, artist };
+    const album = metadata.common.album || '';
+    return { title, artist, album };
   } catch {
-    return { title: file.name, artist: '' };
+    return { title: file.name, artist: '', album: '' };
   }
 }
 
@@ -120,28 +133,35 @@ async function getTrackMetadataFromPath(filePath, fallbackName) {
     const metadata = await parseBlob(blob);
     const title = metadata.common.title || fallbackName;
     const artist = metadata.common.artist || '';
-    return { title, artist };
+    const album = metadata.common.album || '';
+    return { title, artist, album };
   } catch {
-    return { title: fallbackName, artist: '' };
+    return { title: fallbackName, artist: '', album: '' };
   }
 }
 
 async function buildQueueFromFolderResult(result, autoplay = false) {
   if (!result || result.canceled) return;
 
+  libraryTracks = [];
   queue = [];
+  playbackTracks = queue;
   currentIndex = 0;
 
   for (const file of result.files) {
-    const { title, artist } = await getTrackMetadataFromPath(file.path, file.name);
-    queue.push({
+    const { title, artist, album } = await getTrackMetadataFromPath(file.path, file.name);
+    libraryTracks.push({
       name: file.name,
       path: file.path,
       url: pathToFileURL(file.path).href,
       title,
-      artist
+      artist,
+      album
     });
   }
+
+  queue = [...libraryTracks];
+  playbackTracks = queue;
 
   if (queue.length > 0) {
     currentIndex = Math.max(0, queue.findIndex(track => track.path && track.path === result.lastTrackPath));
@@ -152,14 +172,14 @@ async function buildQueueFromFolderResult(result, autoplay = false) {
       audio.src = queue[currentIndex].url;
       updateTrackMeta(queue[currentIndex]);
       await extractAlbumArt(queue[currentIndex]);
-      updateQueueDisplay();
+      updateLibraryDisplay();
     }
     return;
   }
 
   updateTrackMeta();
   albumArt.style.backgroundImage = '';
-  updateQueueDisplay();
+  updateLibraryDisplay();
 }
 
 async function openMusicFolder() {
@@ -169,25 +189,48 @@ async function openMusicFolder() {
 }
 
 let queue = [];
+let libraryTracks = [];
+let playbackTracks = queue;
 let currentIndex = 0;
 let isShuffling = false;
-let isLooping = false;
+let loopMode = 'off';
 let draggedQueueIndex = null;
+
+function getCurrentTrack() {
+  return playbackTracks[currentIndex] || null;
+}
 
 function updatePlaybackModeButtons() {
   shuffleBtn.classList.toggle('is-active', isShuffling);
-  loopBtn.classList.toggle('is-active', isLooping);
-  audio.loop = isLooping;
+  loopBtn.classList.toggle('is-active', loopMode !== 'off');
+  audio.loop = loopMode === 'one';
+
+  const modeLabels = {
+    off: 'Loop off',
+    one: 'Loop one',
+    all: 'Loop all'
+  };
+  const modeBadges = {
+    off: '',
+    one: '<span class="loop-mode-indicator">1</span>',
+    all: '<span class="loop-mode-indicator">A</span>'
+  };
+
+  loopBtn.title = modeLabels[loopMode];
+  loopBtn.setAttribute('aria-label', modeLabels[loopMode]);
+  loopBtn.innerHTML = `<i class="fa-solid fa-repeat" aria-hidden="true"></i>${modeBadges[loopMode]}`;
 }
 
 function savePlaybackState() {
-  ipcRenderer.invoke('save-playback-state', { isShuffling, isLooping });
+  ipcRenderer.invoke('save-playback-state', { isShuffling, loopMode });
 }
 
 async function loadPlaybackState() {
   const playbackState = await ipcRenderer.invoke('load-playback-state');
   isShuffling = Boolean(playbackState.isShuffling);
-  isLooping = Boolean(playbackState.isLooping);
+  loopMode = ['off', 'one', 'all'].includes(playbackState.loopMode)
+    ? playbackState.loopMode
+    : (playbackState.isLooping ? 'one' : 'off');
   updatePlaybackModeButtons();
 }
 
@@ -198,16 +241,72 @@ function updateTrackMeta(track) {
   fullscreenArtistDiv.textContent = artistDiv.textContent;
 }
 
-function updateQueueDisplay(tracks = queue) {
+function getFilteredTracks() {
+  if (!searchQuery) return libraryTracks;
+
+  return libraryTracks.filter(track =>
+    (track.title && track.title.toLowerCase().includes(searchQuery)) ||
+    (track.artist && track.artist.toLowerCase().includes(searchQuery)) ||
+    (track.album && track.album.toLowerCase().includes(searchQuery)) ||
+    (track.name && track.name.toLowerCase().includes(searchQuery))
+  );
+}
+
+function groupTracks(tracks, key, fallback) {
+  const groups = new Map();
+
+  tracks.forEach(track => {
+    const label = (track[key] || fallback).trim() || fallback;
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(track);
+  });
+
+  return Array.from(groups.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+function getLibraryTabsHtml() {
+  const tabs = [
+    ['queue', 'Queue'],
+    ['tracks', 'Tracks'],
+    ['artists', 'Artists'],
+    ['albums', 'Albums']
+  ];
+
+  return `<div class="library-tabs" role="tablist" aria-label="Library views">
+    ${tabs.map(([view, label]) => `
+      <button class="library-tab${activeLibraryView === view ? ' is-active' : ''}" role="tab" aria-selected="${activeLibraryView === view}" data-view="${view}">
+        ${label}
+      </button>
+    `).join('')}
+  </div>`;
+}
+
+function bindLibraryTabs() {
+  Array.from(document.getElementsByClassName('library-tab')).forEach(button => {
+    button.onclick = () => {
+      activeLibraryView = button.getAttribute('data-view');
+      updateLibraryDisplay();
+    };
+  });
+}
+
+function updateQueueDisplay(tracks = getFilteredTracks()) {
+  tracks = queue.filter(track => !searchQuery || (
+    (track.title && track.title.toLowerCase().includes(searchQuery)) ||
+    (track.artist && track.artist.toLowerCase().includes(searchQuery)) ||
+    (track.album && track.album.toLowerCase().includes(searchQuery)) ||
+    (track.name && track.name.toLowerCase().includes(searchQuery))
+  ));
   const trackCount = tracks.length;
+  const currentTrack = getCurrentTrack();
   const tracksHtml = trackCount
     ? tracks.map((track, i) => {
       const actualIndex = queue.indexOf(track);
-      return `<div class="queue-track${actualIndex === currentIndex ? ' active' : ''}" data-index="${actualIndex}" draggable="true">
+      return `<div class="queue-track${track === currentTrack ? ' active' : ''}" data-index="${actualIndex}" draggable="true">
         <span class="queue-number">${i + 1}</span>
         <span class="track-info">
-          <span class="track-title">${track.title || track.name}</span>
-          <span class="track-artist">${track.artist || 'Unknown artist'}</span>
+          <span class="track-title">${escapeHtml(track.title || track.name)}</span>
+          <span class="track-artist">${escapeHtml(track.artist || 'Unknown artist')}</span>
         </span>
         <button class="queue-remove" title="Remove from queue" aria-label="Remove from queue" data-index="${actualIndex}">
           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
@@ -217,6 +316,7 @@ function updateQueueDisplay(tracks = queue) {
     : '<div class="queue-empty">Choose a folder or drop audio files here to build your queue.</div>';
 
   queueDiv.innerHTML = `
+    ${getLibraryTabsHtml()}
     <div class="queue-header">
       <span class="queue-title">Queue</span>
       <div class="queue-actions">
@@ -229,6 +329,7 @@ function updateQueueDisplay(tracks = queue) {
     ${tracksHtml}
   `;
 
+  bindLibraryTabs();
   document.getElementById('clear-queue').onclick = clearQueue;
 
   Array.from(document.getElementsByClassName('queue-remove')).forEach(button => {
@@ -243,7 +344,7 @@ function updateQueueDisplay(tracks = queue) {
   Array.from(document.getElementsByClassName('queue-track')).forEach(el => {
     el.onclick = (e) => {
       const idx = Number(el.getAttribute('data-index'));
-      playTrack(idx);
+      playTrack(idx, queue);
     };
     el.ondragstart = (e) => {
       draggedQueueIndex = Number(el.getAttribute('data-index'));
@@ -272,6 +373,109 @@ function updateQueueDisplay(tracks = queue) {
   });
 }
 
+function updateTracksDisplay() {
+  const tracks = getFilteredTracks();
+  const currentTrack = getCurrentTrack();
+  const tracksHtml = tracks.length
+    ? tracks.map((track, i) => {
+      return `<button class="library-track${track === currentTrack ? ' active' : ''}" data-index="${i}">
+        <span class="track-title">${escapeHtml(track.title || track.name)}</span>
+        <span class="track-artist">${escapeHtml(track.artist || 'Unknown artist')}${track.album ? ` - ${escapeHtml(track.album)}` : ''}</span>
+      </button>`;
+    }).join('')
+    : '<div class="queue-empty">No tracks found.</div>';
+
+  queueDiv.innerHTML = `
+    ${getLibraryTabsHtml()}
+    <div class="queue-header">
+      <span class="queue-title">Tracks</span>
+      <span class="queue-count">${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}</span>
+    </div>
+    <div class="library-track-list">
+      ${tracksHtml}
+    </div>
+  `;
+
+  bindLibraryTabs();
+  Array.from(document.getElementsByClassName('library-track')).forEach(button => {
+    button.onclick = () => playAsQueue(Number(button.getAttribute('data-index')), tracks);
+  });
+}
+
+function updateGroupedLibraryDisplay(view) {
+  const tracks = getFilteredTracks();
+  const key = view === 'artists' ? 'artist' : 'album';
+  const fallback = view === 'artists' ? 'Unknown artist' : 'Unknown album';
+  const title = view === 'artists' ? 'Artists' : 'Albums';
+  const groups = groupTracks(tracks, key, fallback);
+  const currentTrack = getCurrentTrack();
+  const groupsHtml = groups.length
+    ? groups.map(([label, groupTracks]) => `
+      <section class="library-group">
+        <button class="library-group-header" data-index="0" data-track-list="${escapeHtml(label)}">
+          <span>
+            <span class="library-group-title">${escapeHtml(label)}</span>
+            <span class="library-group-count">${groupTracks.length} ${groupTracks.length === 1 ? 'track' : 'tracks'}</span>
+          </span>
+          <i class="fa-solid fa-play" aria-hidden="true"></i>
+        </button>
+        <div class="library-group-tracks">
+          ${groupTracks.map(track => {
+            const groupIndex = groupTracks.indexOf(track);
+            return `<button class="library-track${track === currentTrack ? ' active' : ''}" data-index="${groupIndex}" data-track-list="${escapeHtml(label)}">
+              <span class="track-title">${escapeHtml(track.title || track.name)}</span>
+              <span class="track-artist">${escapeHtml(view === 'artists' ? (track.album || 'Unknown album') : (track.artist || 'Unknown artist'))}</span>
+            </button>`;
+          }).join('')}
+        </div>
+      </section>
+    `).join('')
+    : `<div class="queue-empty">No ${title.toLowerCase()} found.</div>`;
+
+  queueDiv.innerHTML = `
+    ${getLibraryTabsHtml()}
+    <div class="queue-header">
+      <span class="queue-title">${title}</span>
+      <span class="queue-count">${groups.length} ${groups.length === 1 ? title.slice(0, -1).toLowerCase() : title.toLowerCase()}</span>
+    </div>
+    ${groupsHtml}
+  `;
+
+  bindLibraryTabs();
+  Array.from(document.getElementsByClassName('library-group-header')).forEach(button => {
+    button.onclick = () => {
+      const scopedTracks = getScopedTracks(view, button.getAttribute('data-track-list'));
+      playAsQueue(Number(button.getAttribute('data-index')), scopedTracks);
+    };
+  });
+  Array.from(document.getElementsByClassName('library-track')).forEach(button => {
+    button.onclick = () => {
+      const scopedTracks = getScopedTracks(view, button.getAttribute('data-track-list'));
+      playAsQueue(Number(button.getAttribute('data-index')), scopedTracks);
+    };
+  });
+}
+
+function getScopedTracks(view, label) {
+  const key = view === 'artists' ? 'artist' : 'album';
+  const fallback = view === 'artists' ? 'Unknown artist' : 'Unknown album';
+  return getFilteredTracks().filter(track => ((track[key] || fallback).trim() || fallback) === label);
+}
+
+function updateLibraryDisplay() {
+  if (activeLibraryView === 'queue') {
+    updateQueueDisplay();
+    return;
+  }
+
+  if (activeLibraryView === 'tracks') {
+    updateTracksDisplay();
+    return;
+  }
+
+  updateGroupedLibraryDisplay(activeLibraryView);
+}
+
 function resetPlaybackState() {
   audio.pause();
   audio.removeAttribute('src');
@@ -284,36 +488,45 @@ function resetPlaybackState() {
 }
 
 async function clearQueue() {
+  const wasQueuePlayback = playbackTracks === queue;
   queue = [];
-  currentIndex = 0;
   draggedQueueIndex = null;
-  resetPlaybackState();
-  await ipcRenderer.invoke('clear-remembered-folder');
-  updateQueueDisplay();
+  if (wasQueuePlayback) {
+    playbackTracks = [];
+    currentIndex = 0;
+    resetPlaybackState();
+    ipcRenderer.invoke('save-current-track', '');
+  }
+  updateLibraryDisplay();
 }
 
 async function removeFromQueue(index) {
   if (index < 0 || index >= queue.length) return;
 
-  const wasCurrentTrack = index === currentIndex;
+  const wasCurrentTrack = playbackTracks === queue && index === currentIndex;
   const wasPlaying = !audio.paused;
   queue.splice(index, 1);
 
   if (queue.length === 0) {
-    currentIndex = 0;
-    resetPlaybackState();
-    ipcRenderer.invoke('save-current-track', '');
-    updateQueueDisplay();
+    if (playbackTracks === queue) {
+      playbackTracks = [];
+      currentIndex = 0;
+      resetPlaybackState();
+      ipcRenderer.invoke('save-current-track', '');
+    }
+    updateLibraryDisplay();
     return;
   }
 
-  if (index < currentIndex) {
-    currentIndex -= 1;
-  } else if (currentIndex >= queue.length) {
-    currentIndex = 0;
+  if (playbackTracks === queue) {
+    if (index < currentIndex) {
+      currentIndex -= 1;
+    } else if (currentIndex >= queue.length) {
+      currentIndex = 0;
+    }
   }
 
-  if (wasCurrentTrack) {
+  if (playbackTracks === queue && wasCurrentTrack) {
     if (wasPlaying) {
       await playTrack(currentIndex);
       return;
@@ -325,7 +538,7 @@ async function removeFromQueue(index) {
     await extractAlbumArt(queue[currentIndex]);
   }
 
-  updateQueueDisplay();
+  updateLibraryDisplay();
 }
 
 function clearQueueDragState() {
@@ -347,42 +560,64 @@ function reorderQueue(fromIndex, toIndex) {
     return;
   }
 
-  const activeTrack = queue[currentIndex];
+  const activeTrack = getCurrentTrack();
   const [movedTrack] = queue.splice(fromIndex, 1);
   queue.splice(toIndex, 0, movedTrack);
-  currentIndex = queue.indexOf(activeTrack);
+  if (playbackTracks === queue) {
+    currentIndex = queue.indexOf(activeTrack);
+  }
   draggedQueueIndex = null;
-  updateQueueDisplay();
+  updateLibraryDisplay();
 }
 
-async function playTrack(index) {
-  if (queue.length === 0) return;
+async function playTrack(index, tracks = playbackTracks) {
+  if (!tracks || tracks.length === 0 || index < 0 || index >= tracks.length) return;
+  playbackTracks = tracks;
   currentIndex = index;
-  audio.src = queue[currentIndex].url;
+  const track = getCurrentTrack();
+  audio.src = track.url;
   saveCurrentTrack();
-  updateTrackMeta(queue[currentIndex]);
-  await extractAlbumArt(queue[currentIndex]);
+  updateTrackMeta(track);
+  await extractAlbumArt(track);
   await audio.play();
-  updateQueueDisplay();
+  updateLibraryDisplay();
+}
+
+async function playAsQueue(index, tracks) {
+  if (!tracks || tracks.length === 0 || index < 0 || index >= tracks.length) return;
+  queue = [...tracks];
+  playbackTracks = queue;
+  await playTrack(index, queue);
 }
 
 function saveCurrentTrack() {
-  const trackPath = queue[currentIndex]?.path || '';
+  const trackPath = getCurrentTrack()?.path || '';
   ipcRenderer.invoke('save-current-track', trackPath);
 }
 
 function nextTrack() {
+  if (playbackTracks.length === 0) return;
+
   if (isShuffling) {
-    currentIndex = Math.floor(Math.random() * queue.length);
+    if (playbackTracks.length === 1) {
+      currentIndex = 0;
+    } else {
+      let nextIndex = currentIndex;
+      while (nextIndex === currentIndex) {
+        nextIndex = Math.floor(Math.random() * playbackTracks.length);
+      }
+      currentIndex = nextIndex;
+    }
   } else {
-    currentIndex = (currentIndex + 1) % queue.length;
+    currentIndex = (currentIndex + 1) % playbackTracks.length;
   }
-  playTrack(currentIndex);
+  playTrack(currentIndex, playbackTracks);
 }
 
 function prevTrack() {
-  currentIndex = (currentIndex - 1 + queue.length) % queue.length;
-  playTrack(currentIndex);
+  if (playbackTracks.length === 0) return;
+  currentIndex = (currentIndex - 1 + playbackTracks.length) % playbackTracks.length;
+  playTrack(currentIndex, playbackTracks);
 }
 
 function toggleShuffle() {
@@ -392,9 +627,24 @@ function toggleShuffle() {
 }
 
 function toggleLoop() {
-  isLooping = !isLooping;
+  const modes = ['off', 'one', 'all'];
+  loopMode = modes[(modes.indexOf(loopMode) + 1) % modes.length];
   updatePlaybackModeButtons();
   savePlaybackState();
+}
+
+function playNextAfterTrackEnd() {
+  if (playbackTracks.length === 0 || loopMode === 'one') return;
+
+  if (isShuffling) {
+    nextTrack();
+    return;
+  }
+
+  const hasNextTrack = currentIndex < playbackTracks.length - 1;
+  if (hasNextTrack || loopMode === 'all') {
+    nextTrack();
+  }
 }
 
 async function extractAlbumArt(track) {
@@ -510,7 +760,7 @@ audio.onloadedmetadata = updateProgress;
 audio.onended = () => {
   updatePlayPauseButton();
   updateProgress();
-  if (!isLooping) nextTrack();
+  playNextAfterTrackEnd();
 };
 
 // MVP: Drag & drop files to queue
@@ -520,17 +770,20 @@ window.addEventListener('drop', e => {
   (async () => {
     for (const file of e.dataTransfer.files) {
       if (file.type.startsWith('audio/')) {
-        const { title, artist } = await getTrackMetadata(file);
-        queue.push({
+        const { title, artist, album } = await getTrackMetadata(file);
+        const track = {
           name: file.name,
           url: URL.createObjectURL(file),
           title,
-          artist
-        });
+          artist,
+          album
+        };
+        libraryTracks.push(track);
+        queue.push(track);
       }
     }
-    if (queue.length === 1) playTrack(0);
-    updateQueueDisplay();
+    if (queue.length === 1) playTrack(0, queue);
+    updateLibraryDisplay();
   })();
 });
 
@@ -540,7 +793,7 @@ updateTrackMeta();
 updatePlayPauseButton();
 updateProgress();
 loadPlaybackState();
-updateQueueDisplay();
+updateLibraryDisplay();
 ipcRenderer.invoke('load-last-music-folder').then(result => buildQueueFromFolderResult(result));
 
 // --- Keyboard Shortcuts ---
@@ -579,20 +832,9 @@ document.addEventListener('keydown', (event) => {
 
 // --- Search Bar Logic ---
 const searchBar = document.getElementById('search-bar');
-let filteredQueue = [];
 searchBar.addEventListener('input', (e) => {
-  const query = e.target.value.toLowerCase();
-  if (!query) {
-    updateQueueDisplay();
-    return;
-  }
-  // Filter queue display by title or artist
-  filteredQueue = queue.filter(track =>
-    (track.title && track.title.toLowerCase().includes(query)) ||
-    (track.artist && track.artist.toLowerCase().includes(query)) ||
-    (track.name && track.name.toLowerCase().includes(query))
-  );
-  updateQueueDisplay(filteredQueue);
+  searchQuery = e.target.value.trim().toLowerCase();
+  updateLibraryDisplay();
 });
 
 // --- Media Session API for OS Mini Player ---

@@ -96,8 +96,10 @@ function createWindow() {
   const theme = normalizeTheme(readConfig().theme);
   const colors = getThemeColors(theme);
   const win = new BrowserWindow({
-    width: 400,
-    height: 600,
+    width: 900,
+    height: 640,
+    minWidth: 380,
+    minHeight: 560,
     backgroundColor: colors.background,
     titleBarStyle: 'hidden',
     titleBarOverlay: {
@@ -113,6 +115,9 @@ function createWindow() {
   });
   applyWindowTheme(win, theme);
   win.loadFile('index.html');
+  win.webContents.on('did-finish-load', () => {
+    win.webContents.setZoomFactor(1);
+  });
   return win;
 }
 
@@ -172,15 +177,20 @@ app.whenReady().then(() => {
     const config = readConfig();
     return {
       isShuffling: Boolean(config.isShuffling),
-      isLooping: Boolean(config.isLooping)
+      isLooping: Boolean(config.isLooping),
+      loopMode: config.loopMode || (config.isLooping ? 'one' : 'off')
     };
   });
 
   ipcMain.handle('save-playback-state', (event, playbackState) => {
     const config = readConfig();
+    const loopMode = ['off', 'one', 'all'].includes(playbackState?.loopMode)
+      ? playbackState.loopMode
+      : (playbackState?.isLooping ? 'one' : 'off');
     const nextPlaybackState = {
       isShuffling: Boolean(playbackState?.isShuffling),
-      isLooping: Boolean(playbackState?.isLooping)
+      isLooping: loopMode !== 'off',
+      loopMode
     };
     writeConfig({ ...config, ...nextPlaybackState });
     return nextPlaybackState;
