@@ -1,6 +1,6 @@
 {
   "name": "playr",
-  "version": "1.0.1",
+  "version": "2.0.1",
   "description": "Music Player built with Electron",
   "main": "index.js",
   "bin": "index.js",
@@ -45,6 +45,7 @@
       "category": "public.app-category.music"
     },
     "linux": {
+      "icon": "build/icon.png",
       "target": [
         "deb",
         "rpm"

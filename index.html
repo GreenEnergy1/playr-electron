@@ -12,25 +12,27 @@
   <script>
     document.body.dataset.theme = localStorage.getItem('playr-theme') || 'light';
   </script>
-  <div id="player-container">
-    <div id="top-bar">
-      
-      <div id="menu">
-        <button id="menu-toggle" title="Menu" class="hamburger" aria-label="Open menu" aria-expanded="false">
-          <i class="fa-solid fa-bars" aria-hidden="true"></i>
+  <div id="app-titlebar" aria-label="Playr">
+    <img id="app-titlebar-icon" src="build/icon.png" alt="" aria-hidden="true">
+    <span>Playr</span>
+    <div id="menu">
+      <button id="menu-toggle" title="Menu" class="hamburger" aria-label="Open menu" aria-expanded="false">
+        <i class="fa-solid fa-bars" aria-hidden="true"></i>
+      </button>
+      <div id="menu-panel" aria-hidden="true">
+        <button id="open-folder" title="Open Folder" aria-label="Open folder">
+          <i class="fa-solid fa-folder-open" aria-hidden="true"></i>
+          <span>Open Folder</span>
         </button>
-        <div id="menu-panel" aria-hidden="true">
-          <button id="open-folder" title="Open Folder" aria-label="Open folder">
-            <i class="fa-solid fa-folder-open" aria-hidden="true"></i>
-            <span>Open Folder</span>
-          </button>
-          <button id="theme-toggle" title="Switch Theme" aria-label="Switch theme">
-            <i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i>
-            <span id="theme-toggle-label">Dark Theme</span>
-          </button>
-        </div>
+        <button id="theme-toggle" title="Switch Theme" aria-label="Switch theme">
+          <i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i>
+          <span id="theme-toggle-label">Dark Theme</span>
+        </button>
       </div>
     </div>
+  </div>
+  <div id="app-status" role="status" aria-live="polite"></div>
+  <div id="player-container">
     <div id="search-bar-container">
         <input id="search-bar" type="text" placeholder="Search tracks..." aria-label="Search tracks">
     </div>

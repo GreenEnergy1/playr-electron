@@ -3,10 +3,17 @@ const { ipcRenderer } = require('electron');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { parseBlob } = require('music-metadata-browser');
+const TITLEBAR_ICONS = {
+  light: 'build/icon.png',
+  dark: 'build/icon-4-dark-theme.png'
+};
+const NO_ART_IMAGE = 'build/no art.png';
 // Use a hidden Audio object for playback
 const audio = new Audio();
 audio.preload = 'auto';
 audio.style.display = 'none';
+const appTitlebarIcon = document.getElementById('app-titlebar-icon');
+const appStatus = document.getElementById('app-status');
 const albumArt = document.getElementById('album-art');
 const titleDiv = document.getElementById('title');
 const artistDiv = document.getElementById('artist');
@@ -40,6 +47,10 @@ openFolderBtn.onclick = openMusicFolder;
 let isScrubbing = false;
 let activeLibraryView = 'queue';
 let searchQuery = '';
+let pendingRestoreTime = 0;
+let hasRestoredPosition = false;
+let lastSavedPositionSecond = -1;
+let appStatusTimeout = null;
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -54,9 +65,33 @@ function escapeHtml(value) {
 function applyTheme(theme) {
   document.body.dataset.theme = theme;
   localStorage.setItem('playr-theme', theme);
+  if (appTitlebarIcon) {
+    appTitlebarIcon.src = TITLEBAR_ICONS[theme] || TITLEBAR_ICONS.light;
+  }
   const nextTheme = theme === 'dark' ? 'light' : 'dark';
   themeToggleLabel.textContent = `${nextTheme[0].toUpperCase()}${nextTheme.slice(1)} Theme`;
   themeToggleBtn.setAttribute('aria-label', `Switch to ${nextTheme} theme`);
+}
+
+function setAlbumArt(imageUrl = NO_ART_IMAGE) {
+  const value = imageUrl ? `url("${imageUrl}")` : '';
+  albumArt.style.backgroundImage = value;
+  fullscreenAlbumArt.style.backgroundImage = value;
+}
+
+function showAppStatus(message) {
+  if (!appStatus || !message) return;
+
+  window.clearTimeout(appStatusTimeout);
+  appStatus.textContent = message;
+  appStatus.classList.add('is-visible');
+  appStatusTimeout = window.setTimeout(() => {
+    appStatus.classList.remove('is-visible');
+  }, 2200);
+}
+
+function formatTrackCount(count) {
+  return `${count} ${count === 1 ? 'track' : 'tracks'}`;
 }
 
 async function loadSavedTheme() {
@@ -140,7 +175,7 @@ async function getTrackMetadataFromPath(filePath, fallbackName) {
   }
 }
 
-async function buildQueueFromFolderResult(result, autoplay = false) {
+async function buildQueueFromFolderResult(result, autoplay = false, notify = false) {
   if (!result || result.canceled) return;
 
   libraryTracks = [];
@@ -160,8 +195,10 @@ async function buildQueueFromFolderResult(result, autoplay = false) {
     });
   }
 
-  queue = [...libraryTracks];
+  queue = getRememberedQueue(result.queueTrackPaths);
   playbackTracks = queue;
+  pendingRestoreTime = Number.isFinite(result.currentTime) ? Math.max(0, result.currentTime) : 0;
+  hasRestoredPosition = false;
 
   if (queue.length > 0) {
     currentIndex = Math.max(0, queue.findIndex(track => track.path && track.path === result.lastTrackPath));
@@ -174,18 +211,33 @@ async function buildQueueFromFolderResult(result, autoplay = false) {
       await extractAlbumArt(queue[currentIndex]);
       updateLibraryDisplay();
     }
+    if (notify) showAppStatus(`Library refreshed · ${formatTrackCount(libraryTracks.length)}`);
     return;
   }
 
   updateTrackMeta();
-  albumArt.style.backgroundImage = '';
+  setAlbumArt();
   updateLibraryDisplay();
+  if (notify) showAppStatus('Library refreshed · no tracks found');
+}
+
+function getRememberedQueue(queueTrackPaths = []) {
+  if (!Array.isArray(queueTrackPaths) || queueTrackPaths.length === 0) {
+    return [...libraryTracks];
+  }
+
+  const tracksByPath = new Map(libraryTracks.filter(track => track.path).map(track => [track.path, track]));
+  const rememberedTracks = queueTrackPaths
+    .map(trackPath => tracksByPath.get(trackPath))
+    .filter(Boolean);
+
+  return rememberedTracks.length > 0 ? rememberedTracks : [...libraryTracks];
 }
 
 async function openMusicFolder() {
   closeMenu();
   const result = await ipcRenderer.invoke('select-music-folder');
-  await buildQueueFromFolderResult(result, true);
+  await buildQueueFromFolderResult(result, true, true);
 }
 
 let queue = [];
@@ -378,10 +430,15 @@ function updateTracksDisplay() {
   const currentTrack = getCurrentTrack();
   const tracksHtml = tracks.length
     ? tracks.map((track, i) => {
-      return `<button class="library-track${track === currentTrack ? ' active' : ''}" data-index="${i}">
-        <span class="track-title">${escapeHtml(track.title || track.name)}</span>
-        <span class="track-artist">${escapeHtml(track.artist || 'Unknown artist')}${track.album ? ` - ${escapeHtml(track.album)}` : ''}</span>
-      </button>`;
+      return `<div class="library-track${track === currentTrack ? ' active' : ''}">
+        <button class="library-track-play" data-index="${i}" title="Play track" aria-label="Play ${escapeHtml(track.title || track.name)}">
+          <span class="track-title">${escapeHtml(track.title || track.name)}</span>
+          <span class="track-artist">${escapeHtml(track.artist || 'Unknown artist')}${track.album ? ` - ${escapeHtml(track.album)}` : ''}</span>
+        </button>
+        <button class="library-add" title="Add to queue" aria-label="Add ${escapeHtml(track.title || track.name)} to queue" data-index="${i}">
+          <i class="fa-solid fa-plus" aria-hidden="true"></i>
+        </button>
+      </div>`;
     }).join('')
     : '<div class="queue-empty">No tracks found.</div>';
 
@@ -397,8 +454,14 @@ function updateTracksDisplay() {
   `;
 
   bindLibraryTabs();
-  Array.from(document.getElementsByClassName('library-track')).forEach(button => {
+  Array.from(document.getElementsByClassName('library-track-play')).forEach(button => {
     button.onclick = () => playAsQueue(Number(button.getAttribute('data-index')), tracks);
+  });
+  Array.from(document.getElementsByClassName('library-add')).forEach(button => {
+    button.onclick = (event) => {
+      event.stopPropagation();
+      addTracksToQueue([tracks[Number(button.getAttribute('data-index'))]]);
+    };
   });
 }
 
@@ -412,20 +475,29 @@ function updateGroupedLibraryDisplay(view) {
   const groupsHtml = groups.length
     ? groups.map(([label, groupTracks]) => `
       <section class="library-group">
-        <button class="library-group-header" data-index="0" data-track-list="${escapeHtml(label)}">
-          <span>
+        <div class="library-group-header">
+          <button class="library-group-play" data-index="0" data-track-list="${escapeHtml(label)}" title="Play ${escapeHtml(label)}" aria-label="Play ${escapeHtml(label)}">
+          <span class="library-group-summary">
             <span class="library-group-title">${escapeHtml(label)}</span>
             <span class="library-group-count">${groupTracks.length} ${groupTracks.length === 1 ? 'track' : 'tracks'}</span>
           </span>
           <i class="fa-solid fa-play" aria-hidden="true"></i>
-        </button>
+          </button>
+          <button class="library-add library-group-add" title="Add to queue" aria-label="Add ${escapeHtml(label)} to queue" data-track-list="${escapeHtml(label)}">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i>
+          </button>
+        </div>
         <div class="library-group-tracks">
-          ${groupTracks.map(track => {
-            const groupIndex = groupTracks.indexOf(track);
-            return `<button class="library-track${track === currentTrack ? ' active' : ''}" data-index="${groupIndex}" data-track-list="${escapeHtml(label)}">
-              <span class="track-title">${escapeHtml(track.title || track.name)}</span>
-              <span class="track-artist">${escapeHtml(view === 'artists' ? (track.album || 'Unknown album') : (track.artist || 'Unknown artist'))}</span>
-            </button>`;
+          ${groupTracks.map((track, groupIndex) => {
+            return `<div class="library-track${track === currentTrack ? ' active' : ''}">
+              <button class="library-track-play" data-index="${groupIndex}" data-track-list="${escapeHtml(label)}" title="Play track" aria-label="Play ${escapeHtml(track.title || track.name)}">
+                <span class="track-title">${escapeHtml(track.title || track.name)}</span>
+                <span class="track-artist">${escapeHtml(view === 'artists' ? (track.album || 'Unknown album') : (track.artist || 'Unknown artist'))}</span>
+              </button>
+              <button class="library-add" title="Add to queue" aria-label="Add ${escapeHtml(track.title || track.name)} to queue" data-index="${groupIndex}" data-track-list="${escapeHtml(label)}">
+                <i class="fa-solid fa-plus" aria-hidden="true"></i>
+              </button>
+            </div>`;
           }).join('')}
         </div>
       </section>
@@ -442,16 +514,24 @@ function updateGroupedLibraryDisplay(view) {
   `;
 
   bindLibraryTabs();
-  Array.from(document.getElementsByClassName('library-group-header')).forEach(button => {
+  Array.from(document.getElementsByClassName('library-group-play')).forEach(button => {
     button.onclick = () => {
       const scopedTracks = getScopedTracks(view, button.getAttribute('data-track-list'));
       playAsQueue(Number(button.getAttribute('data-index')), scopedTracks);
     };
   });
-  Array.from(document.getElementsByClassName('library-track')).forEach(button => {
+  Array.from(document.getElementsByClassName('library-track-play')).forEach(button => {
     button.onclick = () => {
       const scopedTracks = getScopedTracks(view, button.getAttribute('data-track-list'));
       playAsQueue(Number(button.getAttribute('data-index')), scopedTracks);
+    };
+  });
+  Array.from(document.getElementsByClassName('library-add')).forEach(button => {
+    button.onclick = (event) => {
+      event.stopPropagation();
+      const scopedTracks = getScopedTracks(view, button.getAttribute('data-track-list'));
+      const trackIndex = button.getAttribute('data-index');
+      addTracksToQueue(trackIndex === null ? scopedTracks : [scopedTracks[Number(trackIndex)]]);
     };
   });
 }
@@ -481,13 +561,13 @@ function resetPlaybackState() {
   audio.removeAttribute('src');
   audio.load();
   updateTrackMeta();
-  albumArt.style.backgroundImage = '';
-  fullscreenAlbumArt.style.backgroundImage = '';
+  setAlbumArt();
   updatePlayPauseButton();
   updateProgress();
 }
 
 async function clearQueue() {
+  const removedCount = queue.length;
   const wasQueuePlayback = playbackTracks === queue;
   queue = [];
   draggedQueueIndex = null;
@@ -497,12 +577,15 @@ async function clearQueue() {
     resetPlaybackState();
     ipcRenderer.invoke('save-current-track', '');
   }
+  saveQueueState();
   updateLibraryDisplay();
+  if (removedCount > 0) showAppStatus(`Removed ${formatTrackCount(removedCount)} from queue`);
 }
 
 async function removeFromQueue(index) {
   if (index < 0 || index >= queue.length) return;
 
+  const removedTrack = queue[index];
   const wasCurrentTrack = playbackTracks === queue && index === currentIndex;
   const wasPlaying = !audio.paused;
   queue.splice(index, 1);
@@ -514,7 +597,9 @@ async function removeFromQueue(index) {
       resetPlaybackState();
       ipcRenderer.invoke('save-current-track', '');
     }
+    saveQueueState();
     updateLibraryDisplay();
+    showAppStatus(`Removed "${removedTrack.title || removedTrack.name}" from queue`);
     return;
   }
 
@@ -528,6 +613,7 @@ async function removeFromQueue(index) {
 
   if (playbackTracks === queue && wasCurrentTrack) {
     if (wasPlaying) {
+      showAppStatus(`Removed "${removedTrack.title || removedTrack.name}" from queue`);
       await playTrack(currentIndex);
       return;
     }
@@ -538,7 +624,9 @@ async function removeFromQueue(index) {
     await extractAlbumArt(queue[currentIndex]);
   }
 
+  saveQueueState();
   updateLibraryDisplay();
+  showAppStatus(`Removed "${removedTrack.title || removedTrack.name}" from queue`);
 }
 
 function clearQueueDragState() {
@@ -567,6 +655,7 @@ function reorderQueue(fromIndex, toIndex) {
     currentIndex = queue.indexOf(activeTrack);
   }
   draggedQueueIndex = null;
+  saveQueueState();
   updateLibraryDisplay();
 }
 
@@ -575,11 +664,14 @@ async function playTrack(index, tracks = playbackTracks) {
   playbackTracks = tracks;
   currentIndex = index;
   const track = getCurrentTrack();
+  pendingRestoreTime = 0;
+  hasRestoredPosition = true;
   audio.src = track.url;
   saveCurrentTrack();
   updateTrackMeta(track);
   await extractAlbumArt(track);
   await audio.play();
+  saveQueueState();
   updateLibraryDisplay();
 }
 
@@ -587,12 +679,57 @@ async function playAsQueue(index, tracks) {
   if (!tracks || tracks.length === 0 || index < 0 || index >= tracks.length) return;
   queue = [...tracks];
   playbackTracks = queue;
+  saveQueueState();
   await playTrack(index, queue);
+}
+
+async function addTracksToQueue(tracksToAdd) {
+  const tracks = (tracksToAdd || []).filter(Boolean);
+  if (tracks.length === 0) return;
+
+  const hadQueue = queue.length > 0;
+  const hadActiveTrack = Boolean(getCurrentTrack());
+  queue.push(...tracks);
+
+  if (playbackTracks === queue) {
+    if (!hadQueue) currentIndex = 0;
+  } else if (!hadActiveTrack) {
+    playbackTracks = queue;
+    currentIndex = 0;
+  }
+
+  if (!audio.src && playbackTracks === queue && queue.length > 0) {
+    audio.src = queue[currentIndex].url;
+    updateTrackMeta(queue[currentIndex]);
+    await extractAlbumArt(queue[currentIndex]);
+  }
+
+  saveQueueState();
+  updateLibraryDisplay();
+  showAppStatus(`Added ${formatTrackCount(tracks.length)} to queue`);
 }
 
 function saveCurrentTrack() {
   const trackPath = getCurrentTrack()?.path || '';
   ipcRenderer.invoke('save-current-track', trackPath);
+}
+
+function saveQueueState() {
+  ipcRenderer.invoke('save-queue-state', {
+    queueTrackPaths: queue.map(track => track.path).filter(Boolean),
+    lastTrackPath: getCurrentTrack()?.path || '',
+    currentTime: Number.isFinite(audio.currentTime) ? audio.currentTime : 0
+  });
+}
+
+function saveCurrentPlaybackPosition(force = false) {
+  if (!Number.isFinite(audio.currentTime)) return;
+
+  const currentSecond = Math.floor(audio.currentTime);
+  if (!force && currentSecond === lastSavedPositionSecond) return;
+
+  lastSavedPositionSecond = currentSecond;
+  saveQueueState();
 }
 
 function nextTrack() {
@@ -656,15 +793,13 @@ async function extractAlbumArt(track) {
     if (metadata.common.picture && metadata.common.picture.length > 0) {
       const pic = metadata.common.picture[0];
       const base64 = URL.createObjectURL(new Blob([pic.data], { type: pic.format }));
-      albumArt.style.backgroundImage = `url('${base64}')`;
-      fullscreenAlbumArt.style.backgroundImage = `url('${base64}')`;
+      setAlbumArt(base64);
       return;
     }
   } catch (e) {
     // Fallback to default art
   }
-  albumArt.style.backgroundImage = "url('https://placehold.co/200x200/111/fff?text=No+Art')";
-  fullscreenAlbumArt.style.backgroundImage = albumArt.style.backgroundImage;
+  setAlbumArt();
 }
 
 function openFullscreenPlayer() {
@@ -703,6 +838,15 @@ function updateProgress() {
   durationLabel.textContent = formatTime(duration);
   miniCurrentTimeLabel.textContent = currentTimeLabel.textContent;
   miniDurationLabel.textContent = durationLabel.textContent;
+}
+
+function restorePendingPlaybackPosition() {
+  if (hasRestoredPosition || !pendingRestoreTime || !Number.isFinite(audio.duration)) return;
+
+  audio.currentTime = Math.min(pendingRestoreTime, Math.max(0, audio.duration - 1));
+  hasRestoredPosition = true;
+  pendingRestoreTime = 0;
+  updateProgress();
 }
 
 function scrubToProgress(progressInput) {
@@ -752,11 +896,22 @@ menuToggleBtn.onclick = (event) => {
 themeToggleBtn.onclick = toggleTheme;
 menuPanel.onclick = (event) => event.stopPropagation();
 window.addEventListener('click', closeMenu);
+window.addEventListener('beforeunload', () => saveCurrentPlaybackPosition(true));
 audio.onplay = updatePlayPauseButton;
-audio.onpause = updatePlayPauseButton;
-audio.ontimeupdate = updateProgress;
+audio.onpause = () => {
+  updatePlayPauseButton();
+  saveCurrentPlaybackPosition(true);
+};
+audio.ontimeupdate = () => {
+  updateProgress();
+  saveCurrentPlaybackPosition();
+};
 audio.ondurationchange = updateProgress;
-audio.onloadedmetadata = updateProgress;
+audio.onloadedmetadata = () => {
+  restorePendingPlaybackPosition();
+  updateProgress();
+  saveCurrentPlaybackPosition(true);
+};
 audio.onended = () => {
   updatePlayPauseButton();
   updateProgress();
@@ -768,6 +923,7 @@ window.ondragover = window.ondrop = e => { e.preventDefault(); };
 window.addEventListener('drop', e => {
   e.preventDefault();
   (async () => {
+    let addedCount = 0;
     for (const file of e.dataTransfer.files) {
       if (file.type.startsWith('audio/')) {
         const { title, artist, album } = await getTrackMetadata(file);
@@ -780,16 +936,20 @@ window.addEventListener('drop', e => {
         };
         libraryTracks.push(track);
         queue.push(track);
+        addedCount += 1;
       }
     }
     if (queue.length === 1) playTrack(0, queue);
+    saveQueueState();
     updateLibraryDisplay();
+    if (addedCount > 0) showAppStatus(`Added ${formatTrackCount(addedCount)} to queue`);
   })();
 });
 
 applyTheme(localStorage.getItem('playr-theme') || document.body.dataset.theme || 'light');
 loadSavedTheme();
 updateTrackMeta();
+setAlbumArt();
 updatePlayPauseButton();
 updateProgress();
 loadPlaybackState();

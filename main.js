@@ -5,9 +5,9 @@ const path = require('path');
 const audioExtensions = new Set(['.aac', '.aiff', '.alac', '.flac', '.m4a', '.mp3', '.ogg', '.opus', '.wav', '.webm', '.wma']);
 const themeColors = {
   light: {
-    background: '#f7fbff',
-    titleBar: '#f7fbff',
-    symbol: '#1d3036'
+    background: '#f1ebdf',
+    titleBar: '#f1ebdf',
+    symbol: '#26211c'
   },
   dark: {
     background: '#18181a',
@@ -100,6 +100,7 @@ function createWindow() {
     height: 640,
     minWidth: 380,
     minHeight: 560,
+    icon: path.join(__dirname, 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     backgroundColor: colors.background,
     titleBarStyle: 'hidden',
     titleBarOverlay: {
@@ -136,7 +137,13 @@ app.whenReady().then(() => {
     }
 
     const folderPath = result.filePaths[0];
-    writeConfig({ ...config, lastFolderPath: folderPath });
+    writeConfig({
+      ...config,
+      lastFolderPath: folderPath,
+      lastTrackPath: '',
+      queueTrackPaths: [],
+      currentTime: 0
+    });
     return { canceled: false, ...loadFolder(folderPath) };
   });
 
@@ -144,7 +151,9 @@ app.whenReady().then(() => {
     const config = readConfig();
     return {
       ...loadFolder(config.lastFolderPath),
-      lastTrackPath: config.lastTrackPath || ''
+      lastTrackPath: config.lastTrackPath || '',
+      queueTrackPaths: Array.isArray(config.queueTrackPaths) ? config.queueTrackPaths : [],
+      currentTime: Number.isFinite(config.currentTime) ? config.currentTime : 0
     };
   });
 
@@ -163,13 +172,37 @@ app.whenReady().then(() => {
 
   ipcMain.handle('clear-remembered-folder', () => {
     const config = readConfig();
-    writeConfig({ ...config, lastFolderPath: '', lastTrackPath: '' });
+    writeConfig({
+      ...config,
+      lastFolderPath: '',
+      lastTrackPath: '',
+      queueTrackPaths: [],
+      currentTime: 0
+    });
     return true;
   });
 
   ipcMain.handle('save-current-track', (event, trackPath) => {
     const config = readConfig();
     writeConfig({ ...config, lastTrackPath: trackPath || '' });
+    return true;
+  });
+
+  ipcMain.handle('save-queue-state', (event, queueState) => {
+    const config = readConfig();
+    const queueTrackPaths = Array.isArray(queueState?.queueTrackPaths)
+      ? queueState.queueTrackPaths.filter(trackPath => typeof trackPath === 'string' && trackPath)
+      : [];
+    const currentTime = Number.isFinite(queueState?.currentTime)
+      ? Math.max(0, queueState.currentTime)
+      : 0;
+
+    writeConfig({
+      ...config,
+      queueTrackPaths,
+      lastTrackPath: queueState?.lastTrackPath || '',
+      currentTime
+    });
     return true;
   });
 

@@ -1,20 +1,36 @@
 # Playr
 
-Playr is a minimalist desktop music player built with Electron. It lets you choose a local music folder, builds a queue from supported audio files, reads track metadata, and gives you a focused player interface for listening from your own library.
+Playr is a minimalist desktop music player for people who want their music without the noise around it.
+
+No feeds. No recommendations. No accounts. No visual clutter. Choose a folder, press play, and let the app get out of the way.
+
+Current version: `2.0.1`
+
+## What It Is
+
+Playr is built around a simple idea: your local music library should feel immediate, quiet, and yours.
+
+Open one folder and Playr turns it into a small, focused listening space. It remembers where you left off, keeps your queue intact, restores your theme, and brings you back to the track you were playing. The interface stays intentionally restrained: album art, playback controls, search, and a queue that does exactly what it needs to do.
+
+## Why Playr
+
+- Zero-distraction listening with no ads, feeds, popups, or cloud features
+- Local-first playback from the music folders already on your machine
+- A persistent queue that survives app restarts
+- Fast library browsing by tracks, artists, and albums
+- Light and dark themes designed to stay soft in the background
+- Fullscreen mode when you want the music to take over the room
 
 ## Features
 
-- Open a local music folder and automatically load supported audio files
-- Drag and drop audio files into the queue
-- Play, pause, skip, shuffle, and loop tracks
-- Search the current queue by title, artist, or filename
-- View album art and metadata when available
-- Reorder and remove tracks from the queue
-- Fullscreen player view
-- Light and dark themes with saved preferences
-- Remembers the last selected folder and current track
-- Keyboard shortcuts and media key support
-- Windows taskbar playback controls
+- Open a local music folder and scan supported audio files
+- Search by title, artist, album, or filename
+- Build a queue from tracks, artists, or albums
+- Drag, reorder, and remove queued tracks
+- Play, pause, skip, shuffle, and loop
+- Show album art and metadata when available
+- Restore the last folder, queue, track, playback position, theme, shuffle, and loop mode
+- Use keyboard shortcuts, media keys, and Windows taskbar playback controls
 
 ## Supported Audio Formats
 
@@ -50,7 +66,7 @@ npm run dist:mac
 npm run dist:linux
 ```
 
-The Linux build creates `AppImage`, `deb`, and `rpm` packages.
+The Linux build creates `deb` and `rpm` packages.
 
 Build all configured platforms:
 
