@@ -3,11 +3,15 @@ const { ipcRenderer } = require('electron');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { parseBlob } = require('music-metadata-browser');
+function assetUrl(assetPath) {
+  return new URL(assetPath, window.location.href).href;
+}
+
 const TITLEBAR_ICONS = {
-  light: 'build/icon.png',
-  dark: 'build/icon-4-dark-theme.png'
+  light: assetUrl('assets/icon.png'),
+  dark: assetUrl('assets/icon-dark.png')
 };
-const NO_ART_IMAGE = 'build/no art.png';
+const NO_ART_IMAGE = assetUrl('assets/no-art.png');
 // Use a hidden Audio object for playback
 const audio = new Audio();
 audio.preload = 'auto';
