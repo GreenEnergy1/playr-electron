@@ -1,6 +1,6 @@
 {
   "name": "playr",
-  "version": "2.0.1",
+  "version": "3.0.0",
   "description": "Music Player built with Electron",
   "main": "index.js",
   "bin": "index.js",
@@ -15,7 +15,7 @@
     "dist:all": "electron-builder --win --mac --linux"
   },
   "keywords": [],
-  "author": "Joel Kajubi",
+  "author": { "name": "Kajoza Tech" },
   "license": "ISC",
   "type": "commonjs",
   "build": {
@@ -51,7 +51,7 @@
         "rpm"
       ],
       "category": "AudioVideo",
-      "maintainer": "Joel Kajubi <joelkajubi2@gmail.com>"
+      "maintainer": "Kajoza Tech <joelkajubi2@gmail.com>"
     }
   },
   "devDependencies": {
