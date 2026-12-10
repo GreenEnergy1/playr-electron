@@ -1,58 +1,62 @@
-# Playr
+# Playr — Electron Edition
 
-Playr is a minimalist desktop music player for people who want their music without the noise around it.
+**The original desktop iteration of Playr, a minimalist music player for a quieter listening experience.**
 
-No feeds. No recommendations. No accounts. No visual clutter. Choose a folder, press play, and let the app get out of the way.
+Playr is built around local music and simple playback. Open a folder, browse your tracks, make a queue, and listen—without feeds, recommendations, accounts, or unnecessary clutter.
 
-Current version: `2.0.1`
+> **Repository edition:** Electron  
+> **Version recorded in package metadata:** 2.0.1  
+> **Project status:** Earlier implementation / maintained as project history
 
-## What It Is
-
-Playr is built around a simple idea: your local music library should feel immediate, quiet, and yours.
-
-Open one folder and Playr turns it into a small, focused listening space. It remembers where you left off, keeps your queue intact, restores your theme, and brings you back to the track you were playing. The interface stays intentionally restrained: album art, playback controls, search, and a queue that does exactly what it needs to do.
-
-## Why Playr
-
-- Zero-distraction listening with no ads, feeds, popups, or cloud features
-- Local-first playback from the music folders already on your machine
-- A persistent queue that survives app restarts
-- Fast library browsing by tracks, artists, and albums
-- Light and dark themes designed to stay soft in the background
-- Fullscreen mode when you want the music to take over the room
+This repository preserves the Electron-based implementation. The later desktop iteration moved to Tauri, and a full native Rust rewrite is being considered as a future direction.
 
 ## Features
 
-- Open a local music folder and scan supported audio files
-- Search by title, artist, album, or filename
-- Build a queue from tracks, artists, or albums
-- Drag, reorder, and remove queued tracks
-- Play, pause, skip, shuffle, and loop
-- Show album art and metadata when available
-- Restore the last folder, queue, track, playback position, theme, shuffle, and loop mode
-- Use keyboard shortcuts, media keys, and Windows taskbar playback controls
+- Scan and play music from a local folder.
+- Browse tracks, artists, and albums.
+- Search by title, artist, album, or filename.
+- Build queues from tracks, artists, or albums.
+- Drag, reorder, and remove queued tracks.
+- Play, pause, skip, shuffle, and loop.
+- Display album art and available metadata.
+- Restore the previous folder, queue, track, playback position, theme, shuffle, and loop settings.
+- Use keyboard shortcuts, media keys, and Windows taskbar playback controls.
+- Switch between light and dark themes.
+- Use fullscreen playback mode.
 
-## Supported Audio Formats
+## Supported audio formats
 
-Playr scans folders for:
+The folder scanner recognizes:
 
-`aac`, `aiff`, `alac`, `flac`, `m4a`, `mp3`, `ogg`, `opus`, `wav`, `webm`, and `wma`
+`aac`, `aiff`, `alac`, `flac`, `m4a`, `mp3`, `ogg`, `opus`, `wav`, `webm`, and `wma`.
 
-## Getting Started
+Actual playback support may vary depending on the file and platform.
 
-Install dependencies:
+## Requirements
+
+- Node.js
+- npm
+
+Electron and the packaging tools are installed through the project's dependencies.
+
+## Getting started
 
 ```bash
+git clone https://github.com/GreenEnergy1/playr-electron.git
+cd playr-electron
 npm install
-```
-
-Start the app in development:
-
-```bash
 npm start
 ```
 
-Build the app:
+## Build and package
+
+Create a packaged build for the current platform:
+
+```bash
+npm run pack
+```
+
+Build distributable installers:
 
 ```bash
 npm run dist
@@ -66,34 +70,43 @@ npm run dist:mac
 npm run dist:linux
 ```
 
-The Linux build creates `deb` and `rpm` packages.
-
 Build all configured platforms:
 
 ```bash
 npm run dist:all
 ```
 
-Create an unpacked build:
+The configured Linux targets are DEB and RPM packages. For the most reliable macOS signing and installer output, build on macOS.
 
-```bash
-npm run pack
-```
+## Architecture
 
-> macOS packages should be built on macOS for the most reliable signing, notarization, and installer output.
-
-## Project Structure
+The Electron main process manages the desktop window, folder scanning, and persistence. The renderer contains the player interface, queue behavior, playback interaction, metadata display, and keyboard shortcuts. A preload entry is included as the bridge layer.
 
 ```text
-.
-|-- index.html      # App markup
-|-- style.css       # Player styling and themes
-|-- renderer.js     # UI, queue, playback, metadata, and shortcuts
-|-- main.js         # Electron window, folder scanning, and persistence
-|-- preload.js      # Electron preload entry
-|-- index.js        # App entry point
-`-- package.json    # Scripts, dependencies, and build config
+playr-electron/
+├── index.html       # App markup
+├── style.css        # Player styling and themes
+├── renderer.js      # UI, queue, playback, metadata, shortcuts
+├── main.js          # Electron window, scanning, persistence
+├── preload.js       # Preload entry
+├── index.js         # Application entry point
+├── assets/          # Application assets
+├── fonts/           # Bundled fonts
+├── build/           # Packaging resources
+└── package.json     # Scripts, dependencies, and build config
 ```
+
+## Contributing
+
+This repository is useful for maintaining and understanding the original Electron edition. Bug reports, documentation fixes, and focused maintenance contributions are welcome.
+
+For substantial feature work, consider whether the change belongs in the newer [Tauri edition](https://github.com/GreenEnergy1/playr-tauri) instead. Please keep pull requests scoped, explain the rationale, and test the affected workflows.
+
+## Project evolution
+
+- **Electron edition (this repository):** original desktop implementation; uses Electron and its bundled Chromium runtime.
+- **Tauri edition:** later implementation, with a Rust native host and system webview.
+- **Native Rust rewrite:** possible future direction, not yet described as an existing release.
 
 ## Author
 
@@ -101,4 +114,4 @@ Joel Kajubi
 
 ## License
 
-ISC
+This repository is licensed under the [ISC License](LICENSE).
